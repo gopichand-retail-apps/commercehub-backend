@@ -3,6 +3,7 @@ package com.commercehub.order;
 import com.commercehub.api.CommerceException;
 import com.commercehub.catalog.Product;
 import com.commercehub.catalog.ProductCatalogService;
+import com.commercehub.offers.OfferDtos.StockAuthority;
 import com.commercehub.offers.OfferRepository;
 import com.commercehub.offers.OfferRepository.ActiveOfferPrice;
 import com.commercehub.order.CommerceResponses.OrderQuote;
@@ -60,13 +61,19 @@ public class DemoPricingService {
 
   public OrderQuote calculate(
       UUID businessId, Map<UUID, Integer> quantities, String requestedPromoCode, boolean lockProducts) {
+    return calculate(businessId, quantities, requestedPromoCode, lockProducts, StockAuthority.LOCAL);
+  }
+
+  public OrderQuote calculate(UUID businessId, Map<UUID, Integer> quantities, String requestedPromoCode,
+      boolean lockProducts, StockAuthority authority) {
     String promoCode = normalizePromoCode(requestedPromoCode);
     int discountBasisPoints = promoCode == null ? 0 : PROMO_DISCOUNT_BASIS_POINTS;
     UUID effectiveBusinessId = businessId != null ? businessId : SyntheticSessionService.DEFAULT_BUSINESS_ID;
     if (offers == null) {
       return calculateFromCatalog(quantities, promoCode, discountBasisPoints, lockProducts);
     }
-    return calculateFromOffers(effectiveBusinessId, quantities, promoCode, discountBasisPoints, lockProducts);
+    return calculateFromOffers(
+        effectiveBusinessId, quantities, promoCode, discountBasisPoints, lockProducts, authority);
   }
 
   private OrderQuote calculateFromCatalog(
@@ -97,7 +104,8 @@ public class DemoPricingService {
       Map<UUID, Integer> quantities,
       String promoCode,
       int discountBasisPoints,
-      boolean lockProducts) {
+      boolean lockProducts,
+      StockAuthority authority) {
     Instant now = clock.instant();
     Map<UUID, ResolvedOfferItem> resolved = new LinkedHashMap<>();
     Set<String> sharedCurrencies = null;
@@ -128,7 +136,9 @@ public class DemoPricingService {
     long taxMinor = 0;
 
     for (ResolvedOfferItem item : resolved.values()) {
-      assertStock(item.product(), item.quantity());
+      if (authority == StockAuthority.LOCAL) {
+        assertStock(item.product(), item.quantity());
+      }
       ActiveOfferPrice activePrice = item.pricesByCurrency().get(currency);
       QuoteLine line = buildLine(
           item.product(), activePrice.offerId(), activePrice.priceVersionId(),

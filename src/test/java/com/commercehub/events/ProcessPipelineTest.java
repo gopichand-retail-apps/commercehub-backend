@@ -80,10 +80,24 @@ class ProcessPipelineTest {
         }
         startApp(false);
         jdbc.update("UPDATE products SET stock_quantity=10000");
-        createOrder();
+        UUID product = jdbc.queryForObject("SELECT id FROM products WHERE slug='daybreak-coffee'", UUID.class);
+        var items = List.of(Map.of("productId", product, "quantity", 1));
+        String quoteId = request("POST", "/api/v2/quotes", null, null,
+            json.writeValueAsString(Map.of("items", items))).path("quote").path("quoteId").asText();
+        String acceptedOrder = json.writeValueAsString(Map.of("items", items, "quoteId", quoteId));
+        String checkoutKey = UUID.randomUUID().toString();
+        request("POST", "/api/v1/orders", null, checkoutKey, acceptedOrder);
+        String acceptedOrderId = jdbc.queryForObject("SELECT CAST(id AS VARCHAR) FROM customer_orders", String.class);
         assertThat(number("SELECT COUNT(*) FROM outbox_event WHERE published_at_utc IS NULL")).isEqualTo(1);
         kill(app);
         startApp(true);
+        for (String key : List.of(checkoutKey, UUID.randomUUID().toString())) {
+          JsonNode replay = request("POST", "/api/v1/orders", null, key, acceptedOrder);
+          assertThat(replay.path("order").path("orderId").asText()).isEqualTo(acceptedOrderId);
+          assertThat(replay.path("duplicate").asBoolean()).isTrue();
+        }
+        assertThat(number("SELECT COUNT(*) FROM customer_orders")).isEqualTo(1);
+        assertThat(stockInvariant()).isTrue();
         await(this::consistent, 45);
         verifyDuplicate();
         verifyPoisonAndReplay();

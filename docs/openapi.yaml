@@ -462,7 +462,10 @@ paths:
   /api/v1/orders:
     post:
       summary: Create a simulated, idempotent demo order
-      description: Guest requests use an order access key; synthetic customer sessions bind ownership to the session.
+      description: >-
+        Guests use an order access key. Customer orders belong to the issuing synthetic session.
+        Replay the same request and key after losing a reply. A matching accepted quote also recovers its order
+        with a new key. Reusing the same key with different contents returns 409 IDEMPOTENCY_CONFLICT.
       operationId: createOrder
       security:
         - {}
@@ -477,7 +480,7 @@ paths:
             schema: { $ref: "#/components/schemas/OrderRequest" }
       responses:
         "201":
-          description: New order confirmed
+          description: New order confirmed by its stock authority
           headers:
             Cache-Control:
               schema: { type: string, const: no-store }
@@ -485,7 +488,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/OrderResponse" }
         "202":
-          description: Order persisted in PENDING_HOLD while external stock hold awaits confirmation
+          description: Order persisted in PENDING_HOLD while the test fixture hold awaits confirmation
           headers:
             Cache-Control:
               schema:
@@ -497,7 +500,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/OrderResponse" }
         "200":
-          description: Idempotent replay of the same request or reconciled order
+          description: Existing confirmed order or terminal HOLD_FAILED result
           headers:
             Cache-Control:
               schema: { type: string, const: no-store }
@@ -513,8 +516,10 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
   /api/v1/orders/{orderId}:
     get:
-      summary: Retrieve an owned demo receipt
-      description: Guests use their access key; authenticated customers may read only their own orders.
+      summary: Retrieve an owned demo order and its current status
+      description: >-
+        Guests use their access key and customers may read their own orders.
+        Pending fixture orders can reconcile against the adapter through this read.
       operationId: getOrder
       security:
         - {}
@@ -524,7 +529,7 @@ paths:
         - $ref: "#/components/parameters/OrderAccessKey"
       responses:
         "200":
-          description: Demo order receipt
+          description: Owned order, including pending and failed holds
           headers:
             Cache-Control:
               schema: { type: string, const: no-store }

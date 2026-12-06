@@ -74,7 +74,8 @@ class QuoteServiceAndRevalidationTest {
       }
     };
     OrderEventWriter events = mock(OrderEventWriter.class);
-    CommerceService service = new CommerceService(catalog, pricing, orders, transactions, events);
+    CommerceService service = new CommerceService(
+        catalog, pricing, orders, transactions, events, null, Clock.systemUTC(), null, Optional.empty());
 
     UUID orderId = UUID.randomUUID();
     when(pricing.calculate(Map.of(PRODUCT_ID, 1), null, true))

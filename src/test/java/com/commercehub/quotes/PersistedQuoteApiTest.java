@@ -259,7 +259,7 @@ class PersistedQuoteApiTest {
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.code").value("QUOTE_NOT_FOUND"));
 
-    mockMvc.perform(post("/api/v1/orders")
+    MvcResult firstOrder = mockMvc.perform(post("/api/v1/orders")
             .header("Idempotency-Key", UUID.randomUUID().toString())
             .header("Authorization", "Bearer " + customerA)
             .contentType(MediaType.APPLICATION_JSON)
@@ -268,7 +268,11 @@ class PersistedQuoteApiTest {
                 + "\"items\":[{\"productId\":\"" + mugId + "\",\"quantity\":2}]}"))
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.order.status").value("CONFIRMED"))
-        .andExpect(jsonPath("$.order.totalMinor").value(freshMugQuote.path("totalMinor").asLong()));
+        .andExpect(jsonPath("$.order.quoteId").value(freshMugQuoteId))
+        .andExpect(jsonPath("$.order.totalMinor").value(freshMugQuote.path("totalMinor").asLong()))
+        .andReturn();
+    String firstOrderId = objectMapper.readTree(firstOrder.getResponse().getContentAsString())
+        .path("order").path("orderId").asText();
 
     String consumedState = jdbc.queryForObject(
         "SELECT state FROM quote WHERE id = ?", String.class, UUID.fromString(freshMugQuoteId));
@@ -281,6 +285,24 @@ class PersistedQuoteApiTest {
             .content("{\"businessId\":\"" + DEFAULT_BUSINESS_ID + "\",\"quoteId\":\"" + freshMugQuoteId
                 + "\",\"promoCode\":\"HELLO10\","
                 + "\"items\":[{\"productId\":\"" + mugId + "\",\"quantity\":2}]}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.duplicate").value(true))
+        .andExpect(jsonPath("$.order.orderId").value(firstOrderId));
+
+    JsonNode orphanConsumedQuote = objectMapper.readTree(
+        mockMvc.perform(post("/api/v2/quotes")
+                .header("Authorization", "Bearer " + customerA)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(quoteBody(mugId, 1, null, null)))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString()).path("quote");
+    String orphanQuoteId = orphanConsumedQuote.path("quoteId").asText();
+    jdbc.update("UPDATE quote SET state = 'CONSUMED' WHERE id = ?", UUID.fromString(orphanQuoteId));
+    mockMvc.perform(post("/api/v1/orders")
+            .header("Idempotency-Key", UUID.randomUUID().toString())
+            .header("Authorization", "Bearer " + customerA)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(quoteBody(mugId, 1, null, orphanQuoteId)))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("QUOTE_ALREADY_USED"));
 

@@ -78,7 +78,7 @@ The app profile reads database credentials from environment variables. Never com
 - `POST /api/v1/sessions`
 - `GET /api/v1/sessions/current`
 - `DELETE /api/v1/sessions/current`
-- `POST /api/v1/orders/quote`
+- `POST /api/v2/quotes` creates or reuses a persisted price quote. `POST /api/v1/orders/quote` remains available.
 - `POST /api/v1/orders` with `Idempotency-Key` and either a synthetic bearer session or guest `X-Order-Access-Key`
 - `GET /api/v1/orders/{orderId}` with an owning synthetic bearer session or guest `X-Order-Access-Key`
 
@@ -103,11 +103,16 @@ keeps at most 4,096 peer buckets in process memory, evicts the least-recently-us
 when full, and resets on restart. It is not shared across instances or sufficient as the
 only control for public or multi-instance deployment.
 
-Order creation recalculates prices on the server, locks products, decrements inventory transactionally, and binds
-current storefront orders to the issuing synthetic session in both modes. The opaque bearer token is held in the
-current tab's `sessionStorage` and is never logged. The API continues to hash guest order-access keys for its
-compatibility path, but the current UI does not use it. The only payment method stored is `SIMULATED`. Request
-logs omit query strings and bodies; correlation IDs are validated before use.
+Checkout revalidates the accepted quote against current prices. Under `LOCAL` stock authority, it locks products,
+decrements stock, writes the order, and records the enabled outbox event in one transaction. A new local order
+returns `201 CONFIRMED`. When a reply is lost, repeat the same order body and key as the original owner.
+An unchanged replay or the same accepted quote with a new key returns the existing order. A changed body with
+the original key returns `409 IDEMPOTENCY_CONFLICT`.
+
+`EXTERNAL` stock authority is exercised by a test-scope hold fixture. Startup rejects any external business
+unless a hold adapter is present. A timed-out hold leaves a persisted `PENDING_HOLD` order with HTTP 202 and a
+`Location` header. Replaying the original request checks the reservation before repeating it. Only a confirmed
+hold records `ORDER_PLACED`. The payment method is simulated. See the [API contract](docs/openapi.yaml).
 
 Read `docs/threat-model.md` before exposing or adapting the API. Synthetic sessions are not real user
 authentication, and merchant/support order-management flows are not implemented. This local portfolio service

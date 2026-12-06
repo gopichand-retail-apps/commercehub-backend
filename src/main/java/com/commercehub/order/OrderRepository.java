@@ -15,9 +15,18 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public class OrderRepository {
+  private static final String STORED_ORDER_COLUMNS = """
+      id, business_id, quote_id, status, pending_reason, version,
+      request_hash, access_token_hash, owner_session_id
+      """;
   private final JdbcTemplate jdbc;
   private final RowMapper<StoredOrder> storedOrderMapper = (result, row) -> new StoredOrder(
       result.getObject("id", UUID.class),
+      result.getObject("business_id", UUID.class),
+      result.getObject("quote_id", UUID.class),
+      result.getString("status"),
+      result.getString("pending_reason"),
+      result.getLong("version"),
       result.getString("request_hash"),
       result.getString("access_token_hash"),
       result.getObject("owner_session_id", UUID.class));
@@ -27,17 +36,18 @@ public class OrderRepository {
   }
 
   public Optional<StoredOrder> findByIdempotencyKey(String key) {
-    return jdbc.query("""
-        SELECT id, request_hash, access_token_hash, owner_session_id
-        FROM customer_orders WHERE idempotency_key = ?
-        """, storedOrderMapper, key).stream().findFirst();
+    return jdbc.query("SELECT " + STORED_ORDER_COLUMNS + " FROM customer_orders WHERE idempotency_key = ?",
+        storedOrderMapper, key).stream().findFirst();
+  }
+
+  public Optional<StoredOrder> findByQuoteId(UUID quoteId) {
+    return jdbc.query("SELECT " + STORED_ORDER_COLUMNS + " FROM customer_orders WHERE quote_id = ?",
+        storedOrderMapper, quoteId).stream().findFirst();
   }
 
   public Optional<StoredOrder> findStoredOrder(UUID id) {
-    return jdbc.query("""
-        SELECT id, request_hash, access_token_hash, owner_session_id
-        FROM customer_orders WHERE id = ?
-        """, storedOrderMapper, id).stream().findFirst();
+    return jdbc.query("SELECT " + STORED_ORDER_COLUMNS + " FROM customer_orders WHERE id = ?",
+        storedOrderMapper, id).stream().findFirst();
   }
 
   public void insertOrder(
@@ -46,16 +56,29 @@ public class OrderRepository {
       String idempotencyKey,
       String requestHash,
       UUID ownerSessionId,
-      OrderQuote quote) {
+      UUID businessId,
+      OrderQuote quote,
+      String status,
+      String pendingReason) {
     jdbc.update("""
         INSERT INTO customer_orders (
-          id, access_token_hash, idempotency_key, request_hash, owner_session_id, status,
+          id, access_token_hash, idempotency_key, request_hash, owner_session_id,
+          business_id, quote_id, status, pending_reason, version,
           subtotal_minor, discount_minor, shipping_minor, tax_minor, total_minor,
-          tax_basis_points, promo_code, payment_method
-        ) VALUES (?, ?, ?, ?, ?, 'CONFIRMED', ?, ?, ?, ?, ?, ?, ?, 'SIMULATED')
-        """, id, accessTokenHash, idempotencyKey, requestHash, ownerSessionId, quote.subtotalMinor(),
-        quote.discountMinor(), quote.shippingMinor(), quote.taxMinor(), quote.totalMinor(),
-        quote.taxBasisPoints(), quote.promoCode());
+          tax_basis_points, promo_code, currency, payment_method
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, 'SIMULATED')
+        """, id, accessTokenHash, idempotencyKey, requestHash, ownerSessionId,
+        businessId, quote.quoteId(), status, pendingReason,
+        quote.subtotalMinor(), quote.discountMinor(), quote.shippingMinor(), quote.taxMinor(),
+        quote.totalMinor(), quote.taxBasisPoints(), quote.promoCode(), quote.currency());
+  }
+
+  public boolean updatePendingHold(UUID orderId, long expectedVersion, String nextStatus, String pendingReason) {
+    return jdbc.update("""
+        UPDATE customer_orders
+        SET status = ?, pending_reason = ?, version = version + 1
+        WHERE id = ? AND status = 'PENDING_HOLD' AND version = ?
+        """, nextStatus, pendingReason, orderId, expectedVersion) == 1;
   }
 
   public void insertLine(UUID orderId, QuoteLine line) {
@@ -78,12 +101,14 @@ public class OrderRepository {
 
   public Optional<OrderReceipt> findReceipt(UUID id) {
     List<OrderHeader> headers = jdbc.query("""
-        SELECT id, status, subtotal_minor, discount_minor, shipping_minor,
-          tax_minor, total_minor, tax_basis_points, promo_code, created_at
+        SELECT id, quote_id, status, pending_reason, subtotal_minor, discount_minor, shipping_minor,
+          tax_minor, total_minor, tax_basis_points, promo_code, currency, created_at
         FROM customer_orders WHERE id = ?
         """, (result, row) -> new OrderHeader(
         result.getObject("id", UUID.class),
+        result.getObject("quote_id", UUID.class),
         result.getString("status"),
+        result.getString("pending_reason"),
         result.getLong("subtotal_minor"),
         result.getLong("discount_minor"),
         result.getLong("shipping_minor"),
@@ -91,6 +116,7 @@ public class OrderRepository {
         result.getLong("total_minor"),
         result.getInt("tax_basis_points"),
         result.getString("promo_code"),
+        result.getString("currency"),
         result.getTimestamp("created_at").toInstant()), id);
     if (headers.isEmpty()) {
       return Optional.empty();
@@ -111,16 +137,32 @@ public class OrderRepository {
         result.getLong("tax_minor"),
         result.getLong("line_total_minor")), id);
 
-    return Optional.of(new OrderReceipt(header.id(), header.status(), header.subtotalMinor(),
-        header.discountMinor(), header.shippingMinor(), header.taxMinor(), header.totalMinor(),
-        header.taxBasisPoints(), header.promoCode(), "USD", lines, header.createdAt()));
+    return Optional.of(new OrderReceipt(header.id(), header.quoteId(), header.status(),
+        header.pendingReason(), header.subtotalMinor(), header.discountMinor(),
+        header.shippingMinor(), header.taxMinor(), header.totalMinor(),
+        header.taxBasisPoints(), header.promoCode(), header.currency(), lines, header.createdAt()));
   }
 
-  public record StoredOrder(UUID id, String requestHash, String accessTokenHash, UUID ownerSessionId) {}
+  public record StoredOrder(
+      UUID id,
+      UUID businessId,
+      UUID quoteId,
+      String status,
+      String pendingReason,
+      long version,
+      String requestHash,
+      String accessTokenHash,
+      UUID ownerSessionId) {
+    public StoredOrder(UUID id, String requestHash, String accessTokenHash, UUID ownerSessionId) {
+      this(id, null, null, "CONFIRMED", null, 1L, requestHash, accessTokenHash, ownerSessionId);
+    }
+  }
 
   private record OrderHeader(
       UUID id,
+      UUID quoteId,
       String status,
+      String pendingReason,
       long subtotalMinor,
       long discountMinor,
       long shippingMinor,
@@ -128,5 +170,6 @@ public class OrderRepository {
       long totalMinor,
       int taxBasisPoints,
       String promoCode,
+      String currency,
       Instant createdAt) {}
 }

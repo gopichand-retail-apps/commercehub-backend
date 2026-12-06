@@ -25,6 +25,7 @@ import com.commercehub.security.SyntheticRole;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -109,7 +110,8 @@ class CommerceServiceTest {
         eq(IDEMPOTENCY_KEY),
         any(String.class),
         eq(principal.id()),
-        eq(quote));
+        eq(com.commercehub.security.SyntheticSessionService.DEFAULT_BUSINESS_ID),
+        eq(quote), eq("CONFIRMED"), isNull());
   }
 
   @Test
@@ -194,7 +196,7 @@ class CommerceServiceTest {
     when(transactions.execute(any())).thenThrow(new DuplicateKeyException("duplicate idempotency key"));
     OrderRepository orders = mock(OrderRepository.class);
     StoredOrder existing = guestOrder(requestHash(PRODUCT_ID, 1, null));
-    when(orders.findByIdempotencyKey(IDEMPOTENCY_KEY)).thenReturn(Optional.of(existing));
+    when(orders.findByIdempotencyKey(IDEMPOTENCY_KEY)).thenReturn(Optional.empty(), Optional.of(existing));
     when(orders.findReceipt(ORDER_ID)).thenReturn(Optional.of(receipt()));
     CommerceService service = service(
         mock(ProductCatalogService.class),
@@ -206,6 +208,16 @@ class CommerceServiceTest {
 
     assertThat(response.duplicate()).isTrue();
     assertThat(response.order().orderId()).isEqualTo(ORDER_ID);
+  }
+
+  @Test
+  void doesNotTreatUnexpectedUniqueViolationAsReplay() {
+    TransactionTemplate transactions = mock(TransactionTemplate.class);
+    var failure = new DuplicateKeyException("unrelated constraint");
+    when(transactions.execute(any())).thenThrow(failure);
+    CommerceService service = service(mock(ProductCatalogService.class), mock(DemoPricingService.class),
+        mock(OrderRepository.class), transactions);
+    assertThatThrownBy(() -> service.createOrder(request(), IDEMPOTENCY_KEY, ACCESS_KEY, null)).isSameAs(failure);
   }
 
   @Test
@@ -237,7 +249,7 @@ class CommerceServiceTest {
       OrderRepository orders,
       TransactionTemplate transactions) {
     return new CommerceService(catalog, pricing, orders, transactions,
-        mock(com.commercehub.events.OrderEventWriter.class));
+        mock(com.commercehub.events.OrderEventWriter.class), null, Clock.systemUTC(), null, Optional.empty());
   }
 
   @SuppressWarnings("unchecked")

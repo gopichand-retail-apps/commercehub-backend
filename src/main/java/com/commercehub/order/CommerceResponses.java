@@ -79,7 +79,9 @@ public final class CommerceResponses {
 
   public record OrderReceipt(
       UUID orderId,
+      @JsonInclude(JsonInclude.Include.NON_NULL) UUID quoteId,
       String status,
+      @JsonInclude(JsonInclude.Include.NON_NULL) String pendingReason,
       long subtotalMinor,
       long discountMinor,
       long shippingMinor,
@@ -89,7 +91,24 @@ public final class CommerceResponses {
       String promoCode,
       String currency,
       List<OrderLine> items,
-      Instant createdAt) {}
+      Instant createdAt) {
+    public OrderReceipt(
+        UUID orderId,
+        String status,
+        long subtotalMinor,
+        long discountMinor,
+        long shippingMinor,
+        long taxMinor,
+        long totalMinor,
+        int taxBasisPoints,
+        String promoCode,
+        String currency,
+        List<OrderLine> items,
+        Instant createdAt) {
+      this(orderId, null, status, null, subtotalMinor, discountMinor, shippingMinor,
+          taxMinor, totalMinor, taxBasisPoints, promoCode, currency, items, createdAt);
+    }
+  }
 
   public record OrderResponse(OrderReceipt order, boolean duplicate) {}
 }

@@ -21,6 +21,10 @@ No customer name, address, email, account credential, or payment instrument is a
 - **Checkout replay:** checkout requires a bounded `Idempotency-Key`; the database has a unique constraint, the request payload is hashed, and the same key with changed items conflicts.
 - **Session token guessing or replay:** a 256-bit random token is returned once, only its SHA-256 hash is stored, and sessions expire after eight hours by default or can be revoked. Token values are not logged.
 - **Cross-owner order lookup or idempotency replay:** an authenticated order stores its issuing session ID. Customer reads and replays require that same owner; another session receives the generic order-not-found response. A different role cannot use customer order routes.
+- **Duplicate stock debit or event after a lost reply:** a unique quote reference and the request key protect
+  order creation. Replays check owner and request fingerprint. Local inventory and the outbox commit with the
+  order. Fixture holds stay pending until a version-checked transition confirms them. Order keys are globally
+  unique, so retries depend on clients using random keys. The external port has only a test fixture adapter.
 - **Synthetic role selection:** role choices are intentionally selectable local fixtures, not proof of a real person's identity. Only the Customer role can create/read its own orders; merchant/support order-management endpoints do not exist.
 - **Inventory race/oversell:** product rows are locked for checkout and stock decrement uses a conditional update inside a database transaction.
 - **Order ID guessing:** guest lookup requires a 256-bit random access key; session-mode lookup requires the active owning Customer session. Missing or unauthorized orders return the same not-found response.

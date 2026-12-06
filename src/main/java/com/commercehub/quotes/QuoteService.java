@@ -1,6 +1,7 @@
 package com.commercehub.quotes;
 
 import com.commercehub.api.CommerceException;
+import com.commercehub.offers.OfferDtos.BusinessView;
 import com.commercehub.offers.OfferRepository;
 import com.commercehub.order.CommerceResponses.OrderQuote;
 import com.commercehub.order.CommerceResponses.QuoteLine;
@@ -61,10 +62,11 @@ public class QuoteService {
     UUID businessId = requestedBusinessId != null
         ? requestedBusinessId
         : SyntheticSessionService.DEFAULT_BUSINESS_ID;
-    offers.findBusinessById(businessId).orElseThrow(
+    BusinessView business = offers.findBusinessById(businessId).orElseThrow(
         () -> new CommerceException(HttpStatus.NOT_FOUND, "BUSINESS_NOT_FOUND", "Business was not found"));
 
-    OrderQuote calculated = pricing.calculate(businessId, quantities, requestedPromoCode, false);
+    OrderQuote calculated =
+        pricing.calculate(businessId, quantities, requestedPromoCode, false, business.stockAuthority());
     UUID ownerSessionId = principal == null ? null : principal.id();
     String cartHash = hash(cartFingerprint(businessId, quantities, calculated.promoCode()));
     String requestHash = hash(pricedFingerprint(businessId, calculated));

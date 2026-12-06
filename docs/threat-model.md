@@ -17,6 +17,11 @@ No customer name, address, email, account credential, or payment instrument is a
 
 ## Abuse cases and controls
 
+- **Requests addressed to unapproved hosts:** the Host filter runs before request IDs and the application security
+  boundary. The default allowlist includes `localhost`, `127.0.0.1` and `[::1]` on any valid port.
+  `COMMERCEHUB_ALLOWED_HOSTS` accepts explicit comma-separated hostnames and rejects wildcards at startup.
+  The filter uses the container's server name when the Host header is absent and ignores forwarding headers.
+  Requests for unapproved hosts return HTTP 421 with `HOST_NOT_ALLOWED` and `Cache-Control: no-store`.
 - **Client changes price or total:** the API accepts product IDs and quantities only, recalculates totals server-side, and records the payment method as `SIMULATED`.
 - **Checkout replay:** checkout requires a bounded `Idempotency-Key`; the database has a unique constraint, the request payload is hashed, and the same key with changed items conflicts.
 - **Session token guessing or replay:** a 256-bit random token is returned once, only its SHA-256 hash is stored, and sessions expire after eight hours by default or can be revoked. Token values are not logged.

@@ -132,6 +132,7 @@
                   <includes>
                     <include>com.commercehub.order.*</include>
                     <include>com.commercehub.events.*</include>
+                    <include>com.commercehub.offers.*</include>
                     <include>com.commercehub.catalog.ProductCatalogService</include>
                     <include>com.commercehub.security.SyntheticSessionService</include>
                   </includes>

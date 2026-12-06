@@ -1,6 +1,9 @@
 package com.commercehub.catalog;
 
+import com.commercehub.security.SyntheticSessionService;
 import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.boot.CommandLineRunner;
@@ -9,6 +12,7 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class DemoCatalogInitializer implements CommandLineRunner {
+  private static final Instant SEED_EFFECTIVE_FROM = Instant.parse("2026-01-01T00:00:00Z");
   private final JdbcTemplate jdbc;
 
   public DemoCatalogInitializer(JdbcTemplate jdbc) {
@@ -22,6 +26,7 @@ public class DemoCatalogInitializer implements CommandLineRunner {
       return;
     }
 
+    Timestamp effectiveFrom = Timestamp.from(SEED_EFFECTIVE_FROM);
     for (SeedProduct product : products()) {
       jdbc.update("""
           INSERT INTO products (
@@ -31,6 +36,17 @@ public class DemoCatalogInitializer implements CommandLineRunner {
           """, product.id(), product.slug(), product.name(), product.subtitle(),
           product.description(), product.category(), product.priceMinor(),
           product.stockQuantity(), product.imageUrl(), product.featured());
+      jdbc.update("""
+          INSERT INTO offer (id, business_id, product_id, sku, title, state, version)
+          SELECT ?, ?, ?, ?, ?, 'PUBLISHED', 1
+          WHERE NOT EXISTS (SELECT 1 FROM offer WHERE id = ?)
+          """, product.id(), SyntheticSessionService.DEFAULT_BUSINESS_ID, product.id(),
+          product.slug(), product.name(), product.id());
+      jdbc.update("""
+          INSERT INTO price_version (id, offer_id, currency, unit_price_minor, effective_from, effective_to)
+          SELECT ?, ?, 'USD', ?, ?, NULL
+          WHERE NOT EXISTS (SELECT 1 FROM price_version WHERE offer_id = ?)
+          """, product.id(), product.id(), product.priceMinor(), effectiveFrom, product.id());
     }
   }
 
@@ -49,8 +65,8 @@ public class DemoCatalogInitializer implements CommandLineRunner {
             "Recycled-paper notebooks with a durable, thread-bound cover.",
             "Stationery", 1600, 30, "/products/field-notebook-set.jpg", false),
         new SeedProduct("everyday-daypack", "Everyday Daypack", "Lightweight canvas for the commute",
-          "A practical everyday backpack with a roomy main compartment and easy top zip.",
-          "Travel", 2400, 16, "/products/everyday-daypack.jpg", true),
+            "A practical everyday backpack with a roomy main compartment and easy top zip.",
+            "Travel", 2400, 16, "/products/everyday-daypack.jpg", true),
         new SeedProduct("cedar-hand-wash", "Cedar Hand Wash", "Plant-based, refillable bottle",
             "A gentle, fictional botanical wash in a reusable amber-glass bottle.",
             "Bath", 1450, 21, "/products/cedar-hand-wash.jpg", false),

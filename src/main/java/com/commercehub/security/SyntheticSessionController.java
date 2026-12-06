@@ -1,5 +1,6 @@
 package com.commercehub.security;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -37,8 +38,9 @@ public class SyntheticSessionController {
 
   @PostMapping
   public ResponseEntity<CreatedSessionResponse> create(@Valid @RequestBody CreateSessionRequest request) {
-    SyntheticSessionService.IssuedSession created = sessions.create(request.role());
-    var session = new SessionTokenResponse(created.id(), created.role(), created.token(), created.expiresAt());
+    SyntheticSessionService.IssuedSession created = sessions.create(request.role(), request.businessId());
+    var session = new SessionTokenResponse(
+        created.id(), created.role(), created.businessId(), created.token(), created.expiresAt());
     return ResponseEntity.status(HttpStatus.CREATED)
         .cacheControl(CacheControl.noStore())
         .body(new CreatedSessionResponse(session));
@@ -48,7 +50,8 @@ public class SyntheticSessionController {
   public ResponseEntity<CurrentSessionResponse> current(
       @RequestHeader(value = "Authorization", required = false) String authorization) {
     SyntheticSessionService.SessionStatus current = sessions.current(authorization);
-    var session = new SessionStatusResponse(current.id(), current.role(), current.expiresAt());
+    var session = new SessionStatusResponse(
+        current.id(), current.role(), current.businessId(), current.expiresAt());
     return ResponseEntity.ok()
         .cacheControl(CacheControl.noStore())
         .body(new CurrentSessionResponse(session));
@@ -62,15 +65,29 @@ public class SyntheticSessionController {
   }
 
   public record CreateSessionRequest(
-      @NotBlank @Size(max = 16) String role) {}
+      @NotBlank @Size(max = 16) String role,
+      UUID businessId) {
+    public CreateSessionRequest(String role) {
+      this(role, null);
+    }
+  }
 
   public record RoleListResponse(List<String> roles) {}
 
-  public record SessionTokenResponse(UUID id, String role, String token, Instant expiresAt) {}
+  public record SessionTokenResponse(
+      UUID id,
+      String role,
+      @JsonInclude(JsonInclude.Include.NON_NULL) UUID businessId,
+      String token,
+      Instant expiresAt) {}
 
   public record CreatedSessionResponse(SessionTokenResponse session) {}
 
-  public record SessionStatusResponse(UUID id, String role, Instant expiresAt) {}
+  public record SessionStatusResponse(
+      UUID id,
+      String role,
+      @JsonInclude(JsonInclude.Include.NON_NULL) UUID businessId,
+      Instant expiresAt) {}
 
   public record CurrentSessionResponse(SessionStatusResponse session) {}
 }

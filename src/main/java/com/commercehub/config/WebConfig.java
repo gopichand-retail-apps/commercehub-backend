@@ -38,15 +38,16 @@ public class WebConfig implements WebMvcConfigurer {
   public void addCorsMappings(CorsRegistry registry) {
     registry.addMapping("/api/**")
       .allowedOrigins(frontendOrigins)
-        .allowedMethods("GET", "POST", "DELETE", "OPTIONS")
+        .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
         .allowedHeaders(
             "Authorization",
             "Content-Type",
             "Idempotency-Key",
+            "If-Match",
             "X-Order-Access-Key",
             "X-Request-ID",
             "traceparent")
-        .exposedHeaders("X-Request-ID", "X-Trace-ID")
+        .exposedHeaders("X-Request-ID", "X-Trace-ID", "ETag")
         .maxAge(600);
   }
 }

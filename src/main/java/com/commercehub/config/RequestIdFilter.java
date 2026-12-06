@@ -123,6 +123,19 @@ public class RequestIdFilter extends OncePerRequestFilter {
     if (path.startsWith("/api/v1/orders/")) {
       return "/api/v1/orders/{orderId}";
     }
+    if (path.equals("/api/v2/businesses") || path.equals("/api/v2/offers")
+        || path.equals("/api/v2/merchant/offers") || path.equals("/api/v2/quotes")) {
+      return path;
+    }
+    if (path.startsWith("/api/v2/offers/")) {
+      if (path.endsWith("/publish")) {
+        return "/api/v2/offers/{offerId}/publish";
+      }
+      if (path.endsWith("/close")) {
+        return "/api/v2/offers/{offerId}/price-versions/{priceVersionId}/close";
+      }
+      return "/api/v2/offers/{offerId}";
+    }
     return "/unmatched";
   }
 }

@@ -6,6 +6,7 @@ import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -20,7 +21,7 @@ public class ApiExceptionHandler {
   @ExceptionHandler(CommerceException.class)
   public ResponseEntity<ApiErrorResponse> handleCommerceException(CommerceException exception) {
     MDC.put("errorCode", exception.code());
-    return response(exception.status(), exception.code(), exception.getMessage());
+    return response(exception.status(), exception.code(), exception.getMessage(), exception.details());
   }
 
   @ExceptionHandler({
@@ -28,7 +29,8 @@ public class ApiExceptionHandler {
       HandlerMethodValidationException.class,
       ConstraintViolationException.class,
       org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class,
-      MissingRequestHeaderException.class
+      MissingRequestHeaderException.class,
+      HttpMessageNotReadableException.class
   })
   public ResponseEntity<ApiErrorResponse> handleInvalidRequest(Exception exception) {
     MDC.put("errorCode", "INVALID_REQUEST");
@@ -53,7 +55,12 @@ public class ApiExceptionHandler {
   }
 
   private static ResponseEntity<ApiErrorResponse> response(HttpStatus status, String code, String message) {
+    return response(status, code, message, null);
+  }
+
+  private static ResponseEntity<ApiErrorResponse> response(
+      HttpStatus status, String code, String message, java.util.Map<String, Object> details) {
     return ResponseEntity.status(status)
-        .body(new ApiErrorResponse(code, message, MDC.get("requestId")));
+        .body(new ApiErrorResponse(code, message, MDC.get("requestId"), details));
   }
 }

@@ -74,6 +74,13 @@ public class ProductCatalogService {
         .findFirst();
   }
 
+  public Optional<Product> findAvailableProduct(UUID id, boolean lockForUpdate) {
+    String lockClause = lockForUpdate ? " FOR UPDATE" : "";
+    return jdbc.query(
+        LOCKED_PRODUCT_COLUMNS + " WHERE id = ? AND available = TRUE" + lockClause,
+        productMapper, id).stream().findFirst();
+  }
+
   public Optional<Product> findById(UUID id, boolean lockForUpdate) {
     if (!lockForUpdate) {
       Timestamp now = Timestamp.from(clock.instant());

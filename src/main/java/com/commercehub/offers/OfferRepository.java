@@ -200,6 +200,31 @@ public class OfferRepository {
         """, Timestamp.from(effectiveTo), priceVersionId);
   }
 
+  public record ActiveOfferPrice(
+      UUID offerId,
+      UUID priceVersionId,
+      String title,
+      String currency,
+      long unitPriceMinor) {}
+
+  public List<ActiveOfferPrice> findActiveOfferPrices(UUID businessId, UUID productId, Instant now) {
+    Timestamp nowTs = Timestamp.from(now);
+    return jdbc.query("""
+        SELECT o.id AS offer_id, pv.id AS price_version_id, o.title, pv.currency, pv.unit_price_minor
+        FROM offer o
+        JOIN price_version pv ON pv.offer_id = o.id
+          AND pv.effective_from <= ?
+          AND (pv.effective_to IS NULL OR ? < pv.effective_to)
+        WHERE o.business_id = ? AND o.product_id = ? AND o.state = 'PUBLISHED'
+        ORDER BY pv.currency ASC, pv.effective_from DESC
+        """, (rs, row) -> new ActiveOfferPrice(
+        rs.getObject("offer_id", UUID.class),
+        rs.getObject("price_version_id", UUID.class),
+        rs.getString("title"),
+        rs.getString("currency"),
+        rs.getLong("unit_price_minor")), nowTs, nowTs, businessId, productId);
+  }
+
   public record StoredOffer(
       UUID id,
       UUID businessId,

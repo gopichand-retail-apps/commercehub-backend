@@ -47,6 +47,8 @@ class CatalogAndOrderRepositoryTest {
     assertThat(catalog.findBySlug("missing-demo-product")).isEmpty();
     assertThat(catalog.findById(missingId, false)).isEmpty();
     assertThat(catalog.findById(missingId, true)).isEmpty();
+    UUID existingId = catalog.findProducts(null, null).get(0).id();
+    assertThat(catalog.findById(existingId, true)).isPresent();
     assertThat(orders.findReceipt(missingId)).isEmpty();
     assertThat(orders.decrementStock(missingId, 1)).isFalse();
   }

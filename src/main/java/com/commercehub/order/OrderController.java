@@ -33,8 +33,13 @@ public class OrderController {
   }
 
   @PostMapping("/quote")
-  public QuoteResponse quote(@Valid @RequestBody CommerceRequests.Order request) {
-    return commerce.quote(request);
+  public ResponseEntity<QuoteResponse> quote(
+      @RequestHeader(value = "Authorization", required = false) String authorization,
+      @Valid @RequestBody CommerceRequests.Order request) {
+    SyntheticPrincipal principal = sessions.optionalPrincipal(authorization);
+    return ResponseEntity.ok()
+        .cacheControl(CacheControl.noStore())
+        .body(commerce.quote(request, principal));
   }
 
   @PostMapping

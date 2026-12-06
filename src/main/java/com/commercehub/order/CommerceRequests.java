@@ -18,5 +18,11 @@ public final class CommerceRequests {
 
   public record Order(
       @NotEmpty @Size(max = 30) List<@Valid Item> items,
-      @Size(max = 32) String promoCode) {}
+      @Size(max = 32) String promoCode,
+      UUID businessId,
+      UUID quoteId) {
+    public Order(List<Item> items, String promoCode) {
+      this(items, promoCode, null, null);
+    }
+  }
 }

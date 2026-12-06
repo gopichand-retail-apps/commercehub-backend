@@ -1,20 +1,29 @@
 package com.commercehub.order;
 
 import com.commercehub.api.CommerceException;
-import com.commercehub.events.OrderEventWriter;
-import com.commercehub.catalog.Product;
 import com.commercehub.catalog.ProductCatalogService;
-import com.commercehub.order.OrderRepository.StoredOrder;
+import com.commercehub.events.OrderEventWriter;
 import com.commercehub.order.CommerceResponses.OrderQuote;
 import com.commercehub.order.CommerceResponses.OrderReceipt;
 import com.commercehub.order.CommerceResponses.OrderResponse;
+import com.commercehub.order.CommerceResponses.QuoteLine;
 import com.commercehub.order.CommerceResponses.QuoteResponse;
+import com.commercehub.order.OrderRepository.StoredOrder;
+import com.commercehub.quotes.QuoteRepository.StoredQuote;
+import com.commercehub.quotes.QuoteService;
 import com.commercehub.security.SyntheticPrincipal;
 import com.commercehub.security.SyntheticRole;
+import com.commercehub.security.SyntheticSessionService;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.UUID;
@@ -22,6 +31,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -38,21 +48,46 @@ public class CommerceService {
   private final OrderRepository orders;
   private final TransactionTemplate transactions;
   private final OrderEventWriter events;
+  private final QuoteService quotes;
+  private final Clock clock;
 
   public CommerceService(
       ProductCatalogService catalog,
       DemoPricingService pricing,
       OrderRepository orders,
-      TransactionTemplate transactions, OrderEventWriter events) {
+      TransactionTemplate transactions,
+      OrderEventWriter events) {
+    this(catalog, pricing, orders, transactions, events, null, Clock.systemUTC());
+  }
+
+  @Autowired
+  public CommerceService(
+      ProductCatalogService catalog,
+      DemoPricingService pricing,
+      OrderRepository orders,
+      TransactionTemplate transactions,
+      OrderEventWriter events,
+      QuoteService quotes,
+      Clock clock) {
     this.catalog = catalog;
     this.pricing = pricing;
     this.orders = orders;
     this.transactions = transactions;
     this.events = events;
+    this.quotes = quotes;
+    this.clock = clock;
   }
 
   public QuoteResponse quote(CommerceRequests.Order request) {
+    return quote(request, null);
+  }
+
+  public QuoteResponse quote(CommerceRequests.Order request, SyntheticPrincipal principal) {
     Map<UUID, Integer> quantities = normalizeItems(request);
+    if (quotes != null) {
+      return new QuoteResponse(quotes.createOrReuseQuote(
+          request.businessId(), quantities, request.promoCode(), principal));
+    }
     return new QuoteResponse(pricing.calculate(quantities, request.promoCode(), false));
   }
 
@@ -62,13 +97,23 @@ public class CommerceService {
       String accessKey,
       SyntheticPrincipal principal) {
     validateHeaders(idempotencyKey, accessKey, principal);
-    String requestHash = hash(requestFingerprint(normalizeItems(request), request.promoCode()));
+    Map<UUID, Integer> quantities = normalizeItems(request);
+    String requestHash = hash(requestFingerprint(
+        request.businessId(), quantities, request.promoCode(), request.quoteId()));
 
     try {
       return transactions.execute(status -> createOrderTransaction(
-          request, idempotencyKey, accessKey, requestHash, principal));
+          request, quantities, idempotencyKey, accessKey, requestHash, principal));
     } catch (DuplicateKeyException duplicate) {
       return duplicateOrder(idempotencyKey, requestHash, accessKey, principal);
+    } catch (QuoteChangedException changed) {
+      OrderQuote refreshedQuote = quotes.createOrReuseQuote(
+          changed.businessId(), quantities, request.promoCode(), principal);
+      throw new CommerceException(
+          HttpStatus.CONFLICT,
+          "QUOTE_CHANGED",
+          "Prices changed since your quote was created",
+          Map.of("changedLines", changed.changedLines(), "refreshedQuote", refreshedQuote));
     }
   }
 
@@ -86,6 +131,7 @@ public class CommerceService {
 
   private OrderResponse createOrderTransaction(
       CommerceRequests.Order request,
+      Map<UUID, Integer> quantities,
       String idempotencyKey,
       String accessKey,
       String requestHash,
@@ -95,8 +141,13 @@ public class CommerceService {
       return duplicateOrder(existing.get(), requestHash, accessKey, principal);
     }
 
-    Map<UUID, Integer> quantities = normalizeItems(request);
-    OrderQuote quote = pricing.calculate(quantities, request.promoCode(), true);
+    OrderQuote quote;
+    if (request.quoteId() != null && quotes != null) {
+      quote = revalidateQuoteForOrder(request, quantities, principal);
+    } else {
+      quote = pricing.calculate(quantities, request.promoCode(), true);
+    }
+
     Optional<StoredOrder> committedDuplicate = orders.findByIdempotencyKey(idempotencyKey);
     if (committedDuplicate.isPresent()) {
       return duplicateOrder(committedDuplicate.get(), requestHash, accessKey, principal);
@@ -113,10 +164,90 @@ public class CommerceService {
     UUID ownerSessionId = principal == null ? null : principal.id();
     orders.insertOrder(orderId, accessKeyHash, idempotencyKey, requestHash, ownerSessionId, quote);
     quote.lines().forEach(line -> orders.insertLine(orderId, line));
+    if (request.quoteId() != null && quotes != null) {
+      quotes.markConsumed(request.quoteId());
+    }
     OrderReceipt receipt = orders.findReceipt(orderId).orElseThrow();
     events.append(receipt);
     logOrderCreated(orderId, quote);
     return new OrderResponse(receipt, false);
+  }
+
+  private OrderQuote revalidateQuoteForOrder(
+      CommerceRequests.Order request,
+      Map<UUID, Integer> quantities,
+      SyntheticPrincipal principal) {
+    StoredQuote storedQuote = quotes.findQuoteForUpdate(request.quoteId())
+        .orElseThrow(CommerceService::quoteNotFound);
+    if (storedQuote.ownerSessionId() != null
+        && (principal == null || !principal.id().equals(storedQuote.ownerSessionId()))) {
+      throw quoteNotFound();
+    }
+    if ("CONSUMED".equals(storedQuote.state())) {
+      throw new CommerceException(
+          HttpStatus.CONFLICT, "QUOTE_ALREADY_USED", "That quote was already used for an order");
+    }
+    OrderQuote expected = storedQuote.quote();
+    if (!matchesQuoteInputs(expected, request, quantities)) {
+      throw new CommerceException(
+          HttpStatus.CONFLICT, "QUOTE_MISMATCH", "Cart items changed relative to the submitted quote");
+    }
+    if (!expected.expiresAt().isAfter(clock.instant())) {
+      throw new CommerceException(
+          HttpStatus.CONFLICT, "QUOTE_EXPIRED", "Your quote expired. Refresh prices before placing the order");
+    }
+
+    OrderQuote current = pricing.calculate(expected.businessId(), quantities, request.promoCode(), true);
+    List<Map<String, Object>> changedLines = detectQuoteChanges(expected, current);
+    if (!changedLines.isEmpty()) {
+      throw new QuoteChangedException(expected.businessId(), changedLines);
+    }
+    return current;
+  }
+
+  private static boolean matchesQuoteInputs(
+      OrderQuote expected,
+      CommerceRequests.Order request,
+      Map<UUID, Integer> quantities) {
+    UUID requestBusiness = request.businessId() != null
+        ? request.businessId()
+        : SyntheticSessionService.DEFAULT_BUSINESS_ID;
+    if (!requestBusiness.equals(expected.businessId())) {
+      return false;
+    }
+    String normalizedPromo = request.promoCode() == null || request.promoCode().isBlank()
+        ? null
+        : request.promoCode().trim().toUpperCase(Locale.ROOT);
+    if (!Objects.equals(normalizedPromo, expected.promoCode())) {
+      return false;
+    }
+    Map<UUID, Integer> expectedQuantities = new TreeMap<>();
+    for (QuoteLine line : expected.lines()) {
+      expectedQuantities.put(line.productId(), line.quantity());
+    }
+    return expectedQuantities.equals(quantities);
+  }
+
+  private static List<Map<String, Object>> detectQuoteChanges(OrderQuote expected, OrderQuote current) {
+    Map<UUID, QuoteLine> currentByProduct = new LinkedHashMap<>();
+    for (QuoteLine line : current.lines()) {
+      currentByProduct.put(line.productId(), line);
+    }
+    List<Map<String, Object>> changed = new ArrayList<>();
+    for (QuoteLine prev : expected.lines()) {
+      QuoteLine next = currentByProduct.get(prev.productId());
+      if (!Objects.equals(prev.priceVersionId(), next.priceVersionId())
+          || prev.unitPriceMinor() != next.unitPriceMinor()) {
+        Map<String, Object> diff = new LinkedHashMap<>();
+        diff.put("productId", prev.productId());
+        diff.put("previousUnitPriceMinor", prev.unitPriceMinor());
+        diff.put("currentUnitPriceMinor", next.unitPriceMinor());
+        diff.put("previousPriceVersionId", prev.priceVersionId());
+        diff.put("currentPriceVersionId", next.priceVersionId());
+        changed.add(diff);
+      }
+    }
+    return changed;
   }
 
   private OrderResponse duplicateOrder(
@@ -155,12 +286,17 @@ public class CommerceService {
     return quantities;
   }
 
-  private static String requestFingerprint(Map<UUID, Integer> quantities, String promoCode) {
+  private static String requestFingerprint(
+      UUID businessId, Map<UUID, Integer> quantities, String promoCode, UUID quoteId) {
     String items = quantities.entrySet().stream()
         .map(item -> item.getKey() + ":" + item.getValue())
         .collect(Collectors.joining(","));
-    String promo = promoCode == null ? "" : promoCode.trim().toUpperCase(java.util.Locale.ROOT);
-    return items + "|" + promo;
+    String promo = promoCode == null ? "" : promoCode.trim().toUpperCase(Locale.ROOT);
+    String base = items + "|" + promo;
+    if (businessId == null && quoteId == null) {
+      return base;
+    }
+    return base + "|" + (businessId == null ? "" : businessId) + "|" + (quoteId == null ? "" : quoteId);
   }
 
   private static void validateHeaders(
@@ -233,6 +369,10 @@ public class CommerceService {
     return new CommerceException(HttpStatus.NOT_FOUND, "ORDER_NOT_FOUND", "Order was not found");
   }
 
+  private static CommerceException quoteNotFound() {
+    return new CommerceException(HttpStatus.NOT_FOUND, "QUOTE_NOT_FOUND", "Quote was not found");
+  }
+
   private static void logOrderCreated(UUID orderId, OrderQuote quote) {
     LOGGER.atInfo()
         .addKeyValue("eventName", "commercehub.order.created")
@@ -242,5 +382,23 @@ public class CommerceService {
         .addKeyValue("totalMinor", quote.totalMinor())
         .addKeyValue("paymentMethod", "SIMULATED")
         .log("Demo order created");
+  }
+
+  private static final class QuoteChangedException extends RuntimeException {
+    private final UUID businessId;
+    private final List<Map<String, Object>> changedLines;
+
+    QuoteChangedException(UUID businessId, List<Map<String, Object>> changedLines) {
+      this.businessId = businessId;
+      this.changedLines = changedLines;
+    }
+
+    UUID businessId() {
+      return businessId;
+    }
+
+    List<Map<String, Object>> changedLines() {
+      return changedLines;
+    }
   }
 }

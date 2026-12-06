@@ -30,6 +30,7 @@ public class WebConfig implements WebMvcConfigurer {
             "/api/v1/orders",
             "/api/v1/orders/quote",
             "/api/v1/orders/*",
+            "/api/v2/quotes",
             "/api/v1/sessions",
             "/api/v1/sessions/current");
   }

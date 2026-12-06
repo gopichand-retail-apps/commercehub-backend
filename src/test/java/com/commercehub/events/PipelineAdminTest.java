@@ -44,7 +44,7 @@ class PipelineAdminTest {
     String token = sessions.create("SUPPORT").token();
     api.perform(get(path).header("Host", HOST).header("Authorization", "Bearer " + token))
         .andExpect(status().isOk());
-    api.perform(get(path).header("Host", "evil.test").header("Authorization", "Bearer " + token))
+    api.perform(get(path).header("Host", "127.0.0.1:17303").header("Authorization", "Bearer " + token))
         .andExpect(status().isForbidden());
     api.perform(get(path).header("Host", HOST).header("Authorization", "Bearer " + token)
         .with(request -> { request.setRemoteAddr("192.0.2.1"); return request; })).andExpect(status().isForbidden());

@@ -64,7 +64,6 @@ class QuoteServiceAndRevalidationTest {
 
   @Test
   void commerceServiceWithNullQuoteServiceIgnoresQuoteIdAndFingerprintsBusinessId() {
-    ProductCatalogService catalog = mock(ProductCatalogService.class);
     DemoPricingService pricing = mock(DemoPricingService.class);
     OrderRepository orders = mock(OrderRepository.class);
     TransactionTemplate transactions = new TransactionTemplate() {
@@ -75,7 +74,7 @@ class QuoteServiceAndRevalidationTest {
     };
     OrderEventWriter events = mock(OrderEventWriter.class);
     CommerceService service = new CommerceService(
-        catalog, pricing, orders, transactions, events, null, Clock.systemUTC(), null, Optional.empty());
+        pricing, orders, transactions, events, null, Clock.systemUTC(), null, Optional.empty());
 
     UUID orderId = UUID.randomUUID();
     when(pricing.calculate(Map.of(PRODUCT_ID, 1), null, true))

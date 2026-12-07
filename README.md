@@ -69,6 +69,10 @@ SPRING_PROFILES_ACTIVE=postgres DB_PASSWORD='your-local-password' mvn spring-boo
 
 The app profile reads database credentials from environment variables. Never commit `.env` or use the example placeholder outside a disposable local environment.
 
+Requests must use a loopback hostname by default. For an additional origin-facing hostname, set
+`COMMERCEHUB_ALLOWED_HOSTS` to a comma-separated list of explicit hostnames. The allowlist accepts hostnames
+without ports. Rejected Host values receive HTTP 421 and `HOST_NOT_ALLOWED` before request logging.
+
 ## API
 
 - `GET /health`

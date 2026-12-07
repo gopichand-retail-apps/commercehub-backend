@@ -2,7 +2,9 @@ openapi: 3.1.0
 info:
   title: CommerceHub Demo API
   version: 1.0.0
-  description: Synthetic-data storefront API. Payments are simulated; no customer identity or card data is accepted.
+  description: >-
+    Synthetic storefront with simulated payments. Unapproved request Host values return 421 HOST_NOT_ALLOWED
+    before operation handling.
 servers:
   - url: http://127.0.0.1:5302
     description: Local Spring Boot API
@@ -18,6 +20,7 @@ paths:
         - { in: query, name: page, schema: { type: integer, minimum: 0, maximum: 1000, default: 0 } }
         - { in: query, name: size, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "200":
           description: Stable chronological page; no-store; identifiers, attempts, timestamps and safe error code only
           content:
@@ -55,6 +58,7 @@ paths:
         Each consumer lag is end offset minus committed offset across the topic partitions. Null times mean no sample.
       security: [{ bearerAuth: [] }]
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "200": { description: No-store dated database and broker samples; inspect timestamps and error codes }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -73,6 +77,7 @@ paths:
         - { in: path, name: eventId, required: true, schema: { type: string, format: uuid } }
         - $ref: "#/components/parameters/IdempotencyKey"
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "200": { description: No-store eventId, retryRequested=true and duplicate boolean; duplicate keys do not reschedule }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -85,6 +90,7 @@ paths:
       summary: Health check
       operationId: getHealth
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "200":
           description: Service is ready
           content:
@@ -101,6 +107,7 @@ paths:
       operationId: getApplicationVersion
       security: []
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "200":
           description: API service name and SemVer release from the Maven build.
           headers:
@@ -126,6 +133,7 @@ paths:
           name: category
           schema: { type: string, maxLength: 60 }
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "200":
           description: Catalog page
           content:
@@ -145,6 +153,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/ProductSlug"
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "200":
           description: Product
           content:
@@ -156,6 +165,7 @@ paths:
       summary: List available local synthetic roles
       operationId: listSyntheticRoles
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "200":
           description: Synthetic roles supported by the local API
           headers:
@@ -175,6 +185,7 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/SyntheticSessionRequest" }
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "201":
           description: Synthetic session created; the bearer token is returned once
           headers:
@@ -192,6 +203,7 @@ paths:
       security:
         - bearerAuth: []
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "200":
           description: Current synthetic session metadata
           headers:
@@ -208,6 +220,7 @@ paths:
       security:
         - bearerAuth: []
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "204":
           description: Session revoked
           headers:
@@ -225,6 +238,7 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/OrderRequest" }
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "200":
           description: Server-calculated quote
           content:
@@ -244,6 +258,7 @@ paths:
       summary: List synthetic businesses
       operationId: listBusinesses
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "200":
           description: Seeded synthetic businesses and their configured stock authority
           content:
@@ -265,6 +280,7 @@ paths:
           required: false
           schema: { type: string, format: uuid }
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "200":
           description: Published offers active at the current server clock; drafts are never included
           content:
@@ -289,6 +305,7 @@ paths:
           required: false
           schema: { type: string, format: uuid }
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "200":
           description: Business-scoped offers including drafts and price-version history
           headers:
@@ -316,6 +333,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/OfferId"
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "200":
           description: Offer representation
           headers:
@@ -339,6 +357,7 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/UpsertOfferRequest" }
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "201":
           description: Draft offer created
           headers:
@@ -377,6 +396,7 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/PublishOfferRequest" }
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "200":
           description: Published offer
           headers:
@@ -415,6 +435,7 @@ paths:
               properties:
                 effectiveTo: { type: string, format: date-time }
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "200":
           description: Updated offer with closed price-version interval
           headers:
@@ -442,6 +463,7 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/OrderRequest" }
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "200":
           description: Persisted server quote
           headers:
@@ -479,6 +501,7 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/OrderRequest" }
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "201":
           description: New order confirmed by its stock authority
           headers:
@@ -528,6 +551,7 @@ paths:
         - $ref: "#/components/parameters/OrderId"
         - $ref: "#/components/parameters/OrderAccessKey"
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "200":
           description: Owned order, including pending and failed holds
           headers:
@@ -576,6 +600,18 @@ components:
       description: Optimistic concurrency version header (required on existing-offer updates).
       schema: { type: string, maxLength: 64 }
   responses:
+    HostNotAllowed:
+      description: The request Host is outside the server's allowlist.
+      headers:
+        Cache-Control:
+          schema: { type: string, const: no-store }
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code]
+            properties:
+              code: { type: string, const: HOST_NOT_ALLOWED }
     BadRequest:
       description: Invalid input or promo code
       content:

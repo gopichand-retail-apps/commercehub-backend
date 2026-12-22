@@ -13,7 +13,11 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.commercehub.api.CommerceException;
-import com.commercehub.catalog.ProductCatalogService;
+import com.commercehub.events.OrderEventWriter;
+import com.commercehub.inventory.ExternalStockHoldPort;
+import com.commercehub.offers.OfferDtos.BusinessView;
+import com.commercehub.offers.OfferDtos.StockAuthority;
+import com.commercehub.offers.OfferRepository;
 import com.commercehub.order.CommerceResponses.OrderLine;
 import com.commercehub.order.CommerceResponses.OrderQuote;
 import com.commercehub.order.CommerceResponses.OrderReceipt;
@@ -22,9 +26,11 @@ import com.commercehub.order.CommerceResponses.QuoteLine;
 import com.commercehub.order.OrderRepository.StoredOrder;
 import com.commercehub.security.SyntheticPrincipal;
 import com.commercehub.security.SyntheticRole;
+import com.commercehub.security.SyntheticSessionService;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -46,7 +52,7 @@ class CommerceServiceTest {
   @Test
   @org.junit.jupiter.api.DisplayName("[CMP-01] existing order validation and quantity bounds remain authoritative")
   void rejectsMissingOrdersAndMergedQuantitiesAboveTheLimit() {
-    CommerceService service = service(mock(ProductCatalogService.class), mock(DemoPricingService.class),
+    CommerceService service = service(mock(DemoPricingService.class),
         mock(OrderRepository.class), mock(TransactionTemplate.class));
 
     assertThatThrownBy(() -> service.quote(null))
@@ -66,12 +72,11 @@ class CommerceServiceTest {
 
   @Test
   void mergesDuplicateItemsBeforeServerPricing() {
-    ProductCatalogService catalog = mock(ProductCatalogService.class);
     DemoPricingService pricing = mock(DemoPricingService.class);
     OrderRepository orders = mock(OrderRepository.class);
     OrderQuote quote = quote();
     when(pricing.calculate(Map.of(PRODUCT_ID, 2), null, false)).thenReturn(quote);
-    CommerceService service = service(catalog, pricing, orders, mock(TransactionTemplate.class));
+    CommerceService service = service(pricing, orders, mock(TransactionTemplate.class));
 
     assertThat(service.quote(new CommerceRequests.Order(
         List.of(new CommerceRequests.Item(PRODUCT_ID, 1), new CommerceRequests.Item(PRODUCT_ID, 1)), null))
@@ -94,7 +99,6 @@ class CommerceServiceTest {
     when(orders.decrementStock(PRODUCT_ID, 1)).thenReturn(true);
     when(orders.findReceipt(any(UUID.class))).thenReturn(Optional.of(receipt()));
     CommerceService service = service(
-        mock(ProductCatalogService.class),
         pricing,
         orders,
         transactions);
@@ -109,7 +113,8 @@ class CommerceServiceTest {
         eq(IDEMPOTENCY_KEY),
         any(String.class),
         eq(principal.id()),
-        eq(quote));
+        eq(SyntheticSessionService.DEFAULT_BUSINESS_ID),
+        eq(quote), eq("CONFIRMED"), isNull());
   }
 
   @Test
@@ -123,7 +128,6 @@ class CommerceServiceTest {
         ownerSessionId);
     when(orders.findStoredOrder(ORDER_ID)).thenReturn(Optional.of(sessionOwned));
     CommerceService service = service(
-        mock(ProductCatalogService.class),
         mock(DemoPricingService.class),
         orders,
         mock(TransactionTemplate.class));
@@ -138,7 +142,6 @@ class CommerceServiceTest {
   void validatesIdempotencyAndGuestAccessHeadersBeforeStartingATransaction() {
     TransactionTemplate transactions = mock(TransactionTemplate.class);
     CommerceService service = service(
-        mock(ProductCatalogService.class),
         mock(DemoPricingService.class),
         mock(OrderRepository.class),
         transactions);
@@ -170,7 +173,6 @@ class CommerceServiceTest {
   void returnsTheConcurrentCommittedIdempotentOrderWithoutDecrementingStock() {
     TransactionTemplate transactions = mock(TransactionTemplate.class);
     runTransactionInline(transactions);
-    ProductCatalogService catalog = mock(ProductCatalogService.class);
     DemoPricingService pricing = mock(DemoPricingService.class);
     OrderRepository orders = mock(OrderRepository.class);
     OrderQuote quote = quote();
@@ -179,7 +181,7 @@ class CommerceServiceTest {
         .thenReturn(Optional.empty(), Optional.of(existing));
     when(pricing.calculate(Map.of(PRODUCT_ID, 1), null, true)).thenReturn(quote);
     when(orders.findReceipt(ORDER_ID)).thenReturn(Optional.of(receipt()));
-    CommerceService service = service(catalog, pricing, orders, transactions);
+    CommerceService service = service(pricing, orders, transactions);
 
     OrderResponse response = service.createOrder(request(), IDEMPOTENCY_KEY, ACCESS_KEY, null);
 
@@ -194,10 +196,9 @@ class CommerceServiceTest {
     when(transactions.execute(any())).thenThrow(new DuplicateKeyException("duplicate idempotency key"));
     OrderRepository orders = mock(OrderRepository.class);
     StoredOrder existing = guestOrder(requestHash(PRODUCT_ID, 1, null));
-    when(orders.findByIdempotencyKey(IDEMPOTENCY_KEY)).thenReturn(Optional.of(existing));
+    when(orders.findByIdempotencyKey(IDEMPOTENCY_KEY)).thenReturn(Optional.empty(), Optional.of(existing));
     when(orders.findReceipt(ORDER_ID)).thenReturn(Optional.of(receipt()));
     CommerceService service = service(
-        mock(ProductCatalogService.class),
         mock(DemoPricingService.class),
         orders,
         transactions);
@@ -206,6 +207,16 @@ class CommerceServiceTest {
 
     assertThat(response.duplicate()).isTrue();
     assertThat(response.order().orderId()).isEqualTo(ORDER_ID);
+  }
+
+  @Test
+  void doesNotTreatUnexpectedUniqueViolationAsReplay() {
+    TransactionTemplate transactions = mock(TransactionTemplate.class);
+    var failure = new DuplicateKeyException("unrelated constraint");
+    when(transactions.execute(any())).thenThrow(failure);
+    CommerceService service = service(mock(DemoPricingService.class),
+        mock(OrderRepository.class), transactions);
+    assertThatThrownBy(() -> service.createOrder(request(), IDEMPOTENCY_KEY, ACCESS_KEY, null)).isSameAs(failure);
   }
 
   @Test
@@ -218,7 +229,6 @@ class CommerceServiceTest {
     when(pricing.calculate(Map.of(PRODUCT_ID, 1), null, true)).thenReturn(quote());
     when(orders.decrementStock(PRODUCT_ID, 1)).thenReturn(false);
     CommerceService service = service(
-        mock(ProductCatalogService.class),
         pricing,
         orders,
         transactions);
@@ -232,12 +242,59 @@ class CommerceServiceTest {
   }
 
   private static CommerceService service(
-      ProductCatalogService catalog,
       DemoPricingService pricing,
       OrderRepository orders,
       TransactionTemplate transactions) {
-    return new CommerceService(catalog, pricing, orders, transactions,
-        mock(com.commercehub.events.OrderEventWriter.class));
+    return new CommerceService(pricing, orders, transactions,
+        mock(OrderEventWriter.class), null, Clock.systemUTC(), null, Optional.empty());
+  }
+
+  @Test
+  void unknownUnquotedBusinessDoesNotStartAnOrderTransaction() {
+    TransactionTemplate transactions = mock(TransactionTemplate.class);
+    CommerceService service = new CommerceService(mock(DemoPricingService.class), mock(OrderRepository.class),
+        transactions, mock(OrderEventWriter.class), null, Clock.systemUTC(), mock(OfferRepository.class),
+        Optional.empty());
+    var request = new CommerceRequests.Order(request().items(), null, UUID.randomUUID(), null);
+    assertThatThrownBy(() -> service.createOrder(request, IDEMPOTENCY_KEY, ACCESS_KEY, null))
+        .isInstanceOfSatisfying(CommerceException.class,
+            error -> assertThat(error.code()).isEqualTo("BUSINESS_NOT_FOUND"));
+    verify(transactions, never()).execute(any());
+  }
+
+  @Test
+  void reconcilesAPendingOrderThatCommitsWhileTheRetryStarts() {
+    UUID business = SyntheticSessionService.DEFAULT_BUSINESS_ID;
+    var holds = mock(ExternalStockHoldPort.class);
+    var offers = mock(OfferRepository.class);
+    var orders = mock(OrderRepository.class);
+    var events = mock(OrderEventWriter.class);
+    var transactions = mock(TransactionTemplate.class);
+    runTransactionInline(transactions);
+    when(offers.findBusinessById(business)).thenReturn(Optional.of(
+        new BusinessView(business, "fixture", "Fixture", StockAuthority.EXTERNAL)));
+    var pending = new StoredOrder(ORDER_ID, business, null, "PENDING_HOLD", "EXTERNAL_TIMEOUT", 1,
+        requestHash(PRODUCT_ID, 1, null), sha256(ACCESS_KEY), null);
+    when(orders.findByIdempotencyKey(IDEMPOTENCY_KEY)).thenReturn(Optional.empty(), Optional.of(pending));
+    when(orders.findStoredOrder(ORDER_ID)).thenReturn(Optional.of(pending));
+    var seeded = receipt();
+    var pendingReceipt = new OrderReceipt(ORDER_ID, null, "PENDING_HOLD", "EXTERNAL_TIMEOUT",
+        seeded.subtotalMinor(), seeded.discountMinor(), seeded.shippingMinor(), seeded.taxMinor(),
+        seeded.totalMinor(), seeded.taxBasisPoints(), seeded.promoCode(), seeded.currency(),
+        seeded.items(), seeded.createdAt());
+    when(orders.findReceipt(ORDER_ID)).thenReturn(Optional.of(pendingReceipt));
+    when(holds.queryHold(eq(ORDER_ID), eq(business), any())).thenReturn(
+        Optional.of(ExternalStockHoldPort.HoldOutcome.pending("EXTERNAL_TIMEOUT")));
+
+    var service = new CommerceService(mock(DemoPricingService.class), orders, transactions, events,
+        null, Clock.systemUTC(), offers, Optional.of(holds));
+    var result = service.createOrder(request(), IDEMPOTENCY_KEY, ACCESS_KEY, null);
+
+    assertThat(result.duplicate()).isTrue();
+    assertThat(result.order()).isEqualTo(pendingReceipt);
+    verify(holds).queryHold(eq(ORDER_ID), eq(business), any());
+    verify(holds, never()).acquireHold(any(), any());
+    verify(events, never()).append(any());
   }
 
   @SuppressWarnings("unchecked")

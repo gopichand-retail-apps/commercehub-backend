@@ -17,10 +17,19 @@ No customer name, address, email, account credential, or payment instrument is a
 
 ## Abuse cases and controls
 
+- **Requests addressed to unapproved hosts:** the Host filter runs before request IDs and the application security
+  boundary. The default allowlist includes `localhost`, `127.0.0.1` and `[::1]` on any valid port.
+  `COMMERCEHUB_ALLOWED_HOSTS` accepts explicit comma-separated hostnames and rejects wildcards at startup.
+  The filter uses the container's server name when the Host header is absent and ignores forwarding headers.
+  Requests for unapproved hosts return HTTP 421 with `HOST_NOT_ALLOWED` and `Cache-Control: no-store`.
 - **Client changes price or total:** the API accepts product IDs and quantities only, recalculates totals server-side, and records the payment method as `SIMULATED`.
 - **Checkout replay:** checkout requires a bounded `Idempotency-Key`; the database has a unique constraint, the request payload is hashed, and the same key with changed items conflicts.
 - **Session token guessing or replay:** a 256-bit random token is returned once, only its SHA-256 hash is stored, and sessions expire after eight hours by default or can be revoked. Token values are not logged.
 - **Cross-owner order lookup or idempotency replay:** an authenticated order stores its issuing session ID. Customer reads and replays require that same owner; another session receives the generic order-not-found response. A different role cannot use customer order routes.
+- **Duplicate stock debit or event after a lost reply:** a unique quote reference and the request key protect
+  order creation. Replays check owner and request fingerprint. Local inventory and the outbox commit with the
+  order. Fixture holds stay pending until a version-checked transition confirms them. Order keys are globally
+  unique, so retries depend on clients using random keys. The external port has only a test fixture adapter.
 - **Synthetic role selection:** role choices are intentionally selectable local fixtures, not proof of a real person's identity. Only the Customer role can create/read its own orders; merchant/support order-management endpoints do not exist.
 - **Inventory race/oversell:** product rows are locked for checkout and stock decrement uses a conditional update inside a database transaction.
 - **Order ID guessing:** guest lookup requires a 256-bit random access key; session-mode lookup requires the active owning Customer session. Missing or unauthorized orders return the same not-found response.

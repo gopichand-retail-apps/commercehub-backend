@@ -21,7 +21,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 @Component
-@Order(Ordered.HIGHEST_PRECEDENCE)
+@Order(Ordered.HIGHEST_PRECEDENCE + 1)
 public class RequestIdFilter extends OncePerRequestFilter {
   private static final Logger LOGGER = LoggerFactory.getLogger(RequestIdFilter.class);
   private static final Pattern SAFE_REQUEST_ID = Pattern.compile("[A-Za-z0-9._:-]{1,80}");
@@ -122,6 +122,19 @@ public class RequestIdFilter extends OncePerRequestFilter {
     }
     if (path.startsWith("/api/v1/orders/")) {
       return "/api/v1/orders/{orderId}";
+    }
+    if (path.equals("/api/v2/businesses") || path.equals("/api/v2/offers")
+        || path.equals("/api/v2/merchant/offers") || path.equals("/api/v2/quotes")) {
+      return path;
+    }
+    if (path.startsWith("/api/v2/offers/")) {
+      if (path.endsWith("/publish")) {
+        return "/api/v2/offers/{offerId}/publish";
+      }
+      if (path.endsWith("/close")) {
+        return "/api/v2/offers/{offerId}/price-versions/{priceVersionId}/close";
+      }
+      return "/api/v2/offers/{offerId}";
     }
     return "/unmatched";
   }

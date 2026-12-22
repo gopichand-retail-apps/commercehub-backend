@@ -22,7 +22,7 @@ class WebConfigTest {
     var cors = registry.configurations().get("/api/**");
     assertThat(cors.getAllowedOrigins())
         .containsExactly("http://store.example.test", "http://localhost:5301");
-    assertThat(cors.getAllowedMethods()).containsExactly("GET", "POST", "DELETE", "OPTIONS");
+    assertThat(cors.getAllowedMethods()).containsExactly("GET", "POST", "PUT", "DELETE", "OPTIONS");
     assertThat(cors.getMaxAge()).isEqualTo(600L);
   }
 

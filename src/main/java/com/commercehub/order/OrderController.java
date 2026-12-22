@@ -7,6 +7,7 @@ import com.commercehub.security.SyntheticSessionService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import java.net.URI;
 import java.util.UUID;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -33,8 +34,13 @@ public class OrderController {
   }
 
   @PostMapping("/quote")
-  public QuoteResponse quote(@Valid @RequestBody CommerceRequests.Order request) {
-    return commerce.quote(request);
+  public ResponseEntity<QuoteResponse> quote(
+      @RequestHeader(value = "Authorization", required = false) String authorization,
+      @Valid @RequestBody CommerceRequests.Order request) {
+    SyntheticPrincipal principal = sessions.optionalPrincipal(authorization);
+    return ResponseEntity.ok()
+        .cacheControl(CacheControl.noStore())
+        .body(commerce.quote(request, principal));
   }
 
   @PostMapping
@@ -48,7 +54,17 @@ public class OrderController {
       @Valid @RequestBody CommerceRequests.Order request) {
     SyntheticPrincipal principal = sessions.optionalPrincipal(authorization);
     OrderResponse response = commerce.createOrder(request, idempotencyKey, accessKey, principal);
-    return ResponseEntity.status(response.duplicate() ? HttpStatus.OK : HttpStatus.CREATED)
+    String status = response.order().status();
+    if ("PENDING_HOLD".equals(status)) {
+      return ResponseEntity.status(HttpStatus.ACCEPTED)
+          .cacheControl(CacheControl.noStore())
+          .location(URI.create("/api/v1/orders/" + response.order().orderId()))
+          .body(response);
+    }
+    HttpStatus httpStatus = response.duplicate() || "HOLD_FAILED".equals(status)
+        ? HttpStatus.OK
+        : HttpStatus.CREATED;
+    return ResponseEntity.status(httpStatus)
         .cacheControl(CacheControl.noStore())
         .body(response);
   }

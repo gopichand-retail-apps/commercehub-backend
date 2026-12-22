@@ -1,5 +1,18 @@
 # CommerceHub Quality and Standards Status
 
+## Stable checkout and migration
+
+CH-03's local regression suite covers fresh Flyway V7 and V6 upgrade with preserved order and quote totals,
+lost-reply replay, conflicting keys, concurrent submissions for one quote, and two-connection last-unit races
+on H2 and embedded PostgreSQL. The local outbox process test restarts the Java process and replays a persisted
+quoted order. Fixture-only external holds exercise startup denial, timeout, query-before-retry, rejection,
+overlapping confirmation, and a single outbox event.
+
+The December 6 verification ran 124 tests with zero failures, errors or skips. The quality profile
+passed Checkstyle and all JaCoCo thresholds. Overall coverage was 99.53% instructions, 98.58% branches,
+99.48% methods and 99.28% lines. The new order access and quote revalidation classes remain inside
+the 95% critical-class gate. This evidence uses isolated databases and local Kafka.
+
 ## BE-02 feature verification — November 18, 2026
 
 This is a deliberate feature on local `feature/be02-order-events`; older results below remain historical.

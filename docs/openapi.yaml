@@ -2,7 +2,9 @@ openapi: 3.1.0
 info:
   title: CommerceHub Demo API
   version: 1.0.0
-  description: Synthetic-data storefront API. Payments are simulated; no customer identity or card data is accepted.
+  description: >-
+    Synthetic storefront with simulated payments. Unapproved request Host values return 421 HOST_NOT_ALLOWED
+    before operation handling.
 servers:
   - url: http://127.0.0.1:5302
     description: Local Spring Boot API
@@ -18,6 +20,7 @@ paths:
         - { in: query, name: page, schema: { type: integer, minimum: 0, maximum: 1000, default: 0 } }
         - { in: query, name: size, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "200":
           description: Stable chronological page; no-store; identifiers, attempts, timestamps and safe error code only
           content:
@@ -55,6 +58,7 @@ paths:
         Each consumer lag is end offset minus committed offset across the topic partitions. Null times mean no sample.
       security: [{ bearerAuth: [] }]
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "200": { description: No-store dated database and broker samples; inspect timestamps and error codes }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -73,6 +77,7 @@ paths:
         - { in: path, name: eventId, required: true, schema: { type: string, format: uuid } }
         - $ref: "#/components/parameters/IdempotencyKey"
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "200": { description: No-store eventId, retryRequested=true and duplicate boolean; duplicate keys do not reschedule }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -85,6 +90,7 @@ paths:
       summary: Health check
       operationId: getHealth
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "200":
           description: Service is ready
           content:
@@ -101,6 +107,7 @@ paths:
       operationId: getApplicationVersion
       security: []
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "200":
           description: API service name and SemVer release from the Maven build.
           headers:
@@ -126,6 +133,7 @@ paths:
           name: category
           schema: { type: string, maxLength: 60 }
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "200":
           description: Catalog page
           content:
@@ -145,6 +153,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/ProductSlug"
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "200":
           description: Product
           content:
@@ -156,6 +165,7 @@ paths:
       summary: List available local synthetic roles
       operationId: listSyntheticRoles
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "200":
           description: Synthetic roles supported by the local API
           headers:
@@ -175,6 +185,7 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/SyntheticSessionRequest" }
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "201":
           description: Synthetic session created; the bearer token is returned once
           headers:
@@ -192,6 +203,7 @@ paths:
       security:
         - bearerAuth: []
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "200":
           description: Current synthetic session metadata
           headers:
@@ -208,6 +220,7 @@ paths:
       security:
         - bearerAuth: []
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "204":
           description: Session revoked
           headers:
@@ -225,6 +238,7 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/OrderRequest" }
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "200":
           description: Server-calculated quote
           content:
@@ -237,11 +251,243 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /api/v2/businesses:
+    get:
+      summary: List synthetic businesses
+      operationId: listBusinesses
+      responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
+        "200":
+          description: Seeded synthetic businesses and their configured stock authority
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [businesses]
+                properties:
+                  businesses:
+                    type: array
+                    items: { $ref: "#/components/schemas/Business" }
+  /api/v2/offers:
+    get:
+      summary: List active published offers for a business
+      operationId: listPublishedOffers
+      parameters:
+        - in: query
+          name: businessId
+          required: false
+          schema: { type: string, format: uuid }
+      responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
+        "200":
+          description: Published offers active at the current server clock; drafts are never included
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [offers]
+                properties:
+                  offers:
+                    type: array
+                    items: { $ref: "#/components/schemas/PublishedOffer" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v2/merchant/offers:
+    get:
+      summary: List all offers and price versions for the authenticated merchant's business
+      operationId: listMerchantOffers
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: businessId
+          required: false
+          schema: { type: string, format: uuid }
+      responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
+        "200":
+          description: Business-scoped offers including drafts and price-version history
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [offers]
+                properties:
+                  offers:
+                    type: array
+                    items: { $ref: "#/components/schemas/MerchantOffer" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v2/offers/{offerId}:
+    get:
+      summary: Read one offer (published for visitors, or own business offer including drafts for merchant)
+      operationId: getOffer
+      security:
+        - {}
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/OfferId"
+      responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
+        "200":
+          description: Offer representation
+          headers:
+            ETag:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MerchantOffer" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      summary: Create or update a business-scoped offer and append a non-overlapping price version
+      operationId: upsertOffer
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/OfferId"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpsertOfferRequest" }
+      responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
+        "201":
+          description: Draft offer created
+          headers:
+            ETag:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MerchantOffer" }
+        "200":
+          description: Offer updated
+          headers:
+            ETag:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MerchantOffer" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+        "428": { $ref: "#/components/responses/PreconditionRequired" }
+  /api/v2/offers/{offerId}/publish:
+    post:
+      summary: Publish a merchant offer and optionally add a non-overlapping price version
+      operationId: publishOffer
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/OfferId"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PublishOfferRequest" }
+      responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
+        "200":
+          description: Published offer
+          headers:
+            ETag:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MerchantOffer" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+  /api/v2/offers/{offerId}/price-versions/{priceVersionId}/close:
+    post:
+      summary: Close an open-ended price version at a specified effectiveTo timestamp
+      operationId: closePriceVersion
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/OfferId"
+        - in: path
+          name: priceVersionId
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [effectiveTo]
+              additionalProperties: false
+              properties:
+                effectiveTo: { type: string, format: date-time }
+      responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
+        "200":
+          description: Updated offer with closed price-version interval
+          headers:
+            ETag:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MerchantOffer" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+  /api/v2/quotes:
+    post:
+      summary: Create or reuse a persisted, business-scoped quote with price-version bindings
+      operationId: createV2Quote
+      security:
+        - {}
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OrderRequest" }
+      responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
+        "200":
+          description: Persisted server quote
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [quote]
+                properties:
+                  quote: { $ref: "#/components/schemas/OrderQuote" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
         "429": { $ref: "#/components/responses/RateLimited" }
   /api/v1/orders:
     post:
       summary: Create a simulated, idempotent demo order
-      description: Guest requests use an order access key; synthetic customer sessions bind ownership to the session.
+      description: >-
+        Guests use an order access key. Customer orders belong to the issuing synthetic session.
+        Replay the same request and key after losing a reply. A matching accepted quote also recovers its order
+        with a new key. Reusing the same key with different contents returns 409 IDEMPOTENCY_CONFLICT.
       operationId: createOrder
       security:
         - {}
@@ -255,16 +501,29 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/OrderRequest" }
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "201":
-          description: New order created
+          description: New order confirmed by its stock authority
           headers:
             Cache-Control:
               schema: { type: string, const: no-store }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/OrderResponse" }
+        "202":
+          description: Order persisted in PENDING_HOLD while the test fixture hold awaits confirmation
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            Location:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrderResponse" }
         "200":
-          description: Idempotent replay of the same request
+          description: Existing confirmed order or terminal HOLD_FAILED result
           headers:
             Cache-Control:
               schema: { type: string, const: no-store }
@@ -274,13 +533,16 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
         "429": { $ref: "#/components/responses/RateLimited" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
   /api/v1/orders/{orderId}:
     get:
-      summary: Retrieve an owned demo receipt
-      description: Guests use their access key; authenticated customers may read only their own orders.
+      summary: Retrieve an owned demo order and its current status
+      description: >-
+        Guests use their access key and customers may read their own orders.
+        Pending fixture orders can reconcile against the adapter through this read.
       operationId: getOrder
       security:
         - {}
@@ -289,8 +551,9 @@ paths:
         - $ref: "#/components/parameters/OrderId"
         - $ref: "#/components/parameters/OrderAccessKey"
       responses:
+        "421": { $ref: "#/components/responses/HostNotAllowed" }
         "200":
-          description: Demo order receipt
+          description: Owned order, including pending and failed holds
           headers:
             Cache-Control:
               schema: { type: string, const: no-store }
@@ -325,19 +588,57 @@ components:
       required: false
       description: Required for guest requests; not used with a synthetic bearer session.
       schema: { type: string, minLength: 43, maxLength: 43, pattern: "^[A-Za-z0-9_-]{43}$" }
+    OfferId:
+      in: path
+      name: offerId
+      required: true
+      schema: { type: string, format: uuid }
+    IfMatch:
+      in: header
+      name: If-Match
+      required: false
+      description: Optimistic concurrency version header (required on existing-offer updates).
+      schema: { type: string, maxLength: 64 }
   responses:
+    HostNotAllowed:
+      description: The request Host is outside the server's allowlist.
+      headers:
+        Cache-Control:
+          schema: { type: string, const: no-store }
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code]
+            properties:
+              code: { type: string, const: HOST_NOT_ALLOWED }
     BadRequest:
       description: Invalid input or promo code
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ApiError" }
     NotFound:
-      description: Product/order unavailable or order access key missing/invalid
+      description: Product/offer/quote/order unavailable or authorization mismatch
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ApiError" }
     Conflict:
-      description: Stock unavailable or idempotency key reused with changed request
+      description: Stock unavailable, price overlap, quote changed/expired, or idempotency conflict
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    PreconditionFailed:
+      description: Stale If-Match offer version
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    PreconditionRequired:
+      description: Missing If-Match header on existing offer update
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    UnprocessableEntity:
+      description: Mixed currency or unprocessable quote line
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ApiError" }
@@ -371,6 +672,7 @@ components:
       additionalProperties: false
       properties:
         role: { $ref: "#/components/schemas/SyntheticRole" }
+        businessId: { type: [string, "null"], format: uuid }
     CreatedSyntheticSession:
       type: object
       required: [session]
@@ -381,6 +683,7 @@ components:
           properties:
             id: { type: string, format: uuid }
             role: { $ref: "#/components/schemas/SyntheticRole" }
+            businessId: { type: [string, "null"], format: uuid }
             token: { type: string, minLength: 43, maxLength: 43, writeOnly: true }
             expiresAt: { type: string, format: date-time }
     CurrentSyntheticSession:
@@ -393,7 +696,76 @@ components:
           properties:
             id: { type: string, format: uuid }
             role: { $ref: "#/components/schemas/SyntheticRole" }
+            businessId: { type: [string, "null"], format: uuid }
             expiresAt: { type: string, format: date-time }
+    Business:
+      type: object
+      required: [id, slug, name, stockAuthority]
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string }
+        name: { type: string }
+        stockAuthority: { type: string, enum: [LOCAL, EXTERNAL] }
+    PriceVersion:
+      type: object
+      required: [id, currency, unitPriceMinor, effectiveFrom]
+      properties:
+        id: { type: string, format: uuid }
+        currency: { type: string, pattern: "^[A-Z]{3}$" }
+        unitPriceMinor: { type: integer, minimum: 0 }
+        effectiveFrom: { type: string, format: date-time }
+        effectiveTo: { type: [string, "null"], format: date-time }
+    PublishedOffer:
+      type: object
+      required: [id, businessId, sku, title, state, version, priceVersionId, currency, unitPriceMinor, effectiveFrom]
+      properties:
+        id: { type: string, format: uuid }
+        businessId: { type: string, format: uuid }
+        productId: { type: [string, "null"], format: uuid }
+        sku: { type: string }
+        title: { type: string }
+        state: { type: string, enum: [PUBLISHED] }
+        version: { type: integer, minimum: 1 }
+        priceVersionId: { type: string, format: uuid }
+        currency: { type: string, pattern: "^[A-Z]{3}$" }
+        unitPriceMinor: { type: integer, minimum: 0 }
+        effectiveFrom: { type: string, format: date-time }
+        effectiveTo: { type: [string, "null"], format: date-time }
+        stockQuantity: { type: [integer, "null"], minimum: 0 }
+    MerchantOffer:
+      type: object
+      required: [id, businessId, sku, title, state, version, priceVersions]
+      properties:
+        id: { type: string, format: uuid }
+        businessId: { type: string, format: uuid }
+        productId: { type: [string, "null"], format: uuid }
+        sku: { type: string }
+        title: { type: string }
+        state: { type: string, enum: [DRAFT, PUBLISHED, ARCHIVED] }
+        version: { type: integer, minimum: 1 }
+        priceVersions:
+          type: array
+          items: { $ref: "#/components/schemas/PriceVersion" }
+    UpsertOfferRequest:
+      type: object
+      required: [sku, title, currency, unitPriceMinor, effectiveFrom]
+      additionalProperties: false
+      properties:
+        sku: { type: string, minLength: 1, maxLength: 120 }
+        title: { type: string, minLength: 1, maxLength: 160 }
+        productId: { type: [string, "null"], format: uuid }
+        currency: { type: string, pattern: "^[A-Z]{3}$" }
+        unitPriceMinor: { type: integer, minimum: 0 }
+        effectiveFrom: { type: string, format: date-time }
+        effectiveTo: { type: [string, "null"], format: date-time }
+    PublishOfferRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        currency: { type: string, pattern: "^[A-Z]{3}$" }
+        unitPriceMinor: { type: integer, minimum: 0 }
+        effectiveFrom: { type: string, format: date-time }
+        effectiveTo: { type: [string, "null"], format: date-time }
     Product:
       type: object
       required: [id, slug, name, subtitle, description, category, priceMinor, stockQuantity, imageUrl, featured]
@@ -413,6 +785,8 @@ components:
       required: [items]
       additionalProperties: false
       properties:
+        businessId: { type: [string, "null"], format: uuid }
+        quoteId: { type: [string, "null"], format: uuid }
         items:
           type: array
           minItems: 1
@@ -430,6 +804,8 @@ components:
       required: [productId, slug, name, imageUrl, quantity, unitPriceMinor, subtotalMinor, discountMinor, taxMinor, totalMinor]
       properties:
         productId: { type: string, format: uuid }
+        offerId: { type: [string, "null"], format: uuid }
+        priceVersionId: { type: [string, "null"], format: uuid }
         slug: { type: string }
         name: { type: string }
         imageUrl: { type: string }
@@ -443,6 +819,9 @@ components:
       type: object
       required: [lines, subtotalMinor, discountMinor, shippingMinor, taxMinor, totalMinor, taxBasisPoints, promoCode, currency]
       properties:
+        quoteId: { type: [string, "null"], format: uuid }
+        businessId: { type: [string, "null"], format: uuid }
+        expiresAt: { type: [string, "null"], format: date-time }
         lines: { type: array, items: { $ref: "#/components/schemas/QuoteLine" } }
         subtotalMinor: { type: integer, minimum: 0 }
         discountMinor: { type: integer, minimum: 0 }
@@ -451,7 +830,7 @@ components:
         totalMinor: { type: integer, minimum: 0 }
         taxBasisPoints: { type: integer, minimum: 0, maximum: 10000 }
         promoCode: { type: [string, "null"] }
-        currency: { type: string, const: USD }
+        currency: { type: string, pattern: "^[A-Z]{3}$" }
     OrderLine:
       type: object
       required: [productId, name, imageUrl, quantity, unitPriceMinor, discountMinor, taxMinor, totalMinor]
@@ -469,7 +848,9 @@ components:
       required: [orderId, status, subtotalMinor, discountMinor, shippingMinor, taxMinor, totalMinor, taxBasisPoints, promoCode, currency, items, createdAt]
       properties:
         orderId: { type: string, format: uuid }
-        status: { type: string, enum: [CONFIRMED] }
+        quoteId: { type: [string, "null"], format: uuid }
+        status: { type: string, enum: [CONFIRMED, PENDING_HOLD, HOLD_FAILED] }
+        pendingReason: { type: [string, "null"] }
         subtotalMinor: { type: integer, minimum: 0 }
         discountMinor: { type: integer, minimum: 0 }
         shippingMinor: { type: integer, minimum: 0 }
@@ -477,7 +858,7 @@ components:
         totalMinor: { type: integer, minimum: 0 }
         taxBasisPoints: { type: integer, minimum: 0, maximum: 10000 }
         promoCode: { type: [string, "null"] }
-        currency: { type: string, const: USD }
+        currency: { type: string, pattern: "^[A-Z]{3}$" }
         items: { type: array, items: { $ref: "#/components/schemas/OrderLine" } }
         createdAt: { type: string, format: date-time }
     OrderResponse:
@@ -493,6 +874,7 @@ components:
         code: { type: string }
         message: { type: string }
         requestId: { type: [string, "null"] }
+        details: { type: [object, "null"], additionalProperties: true }
   securitySchemes:
     bearerAuth:
       type: http

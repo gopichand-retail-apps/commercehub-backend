@@ -30,6 +30,7 @@ public class WebConfig implements WebMvcConfigurer {
             "/api/v1/orders",
             "/api/v1/orders/quote",
             "/api/v1/orders/*",
+            "/api/v2/quotes",
             "/api/v1/sessions",
             "/api/v1/sessions/current");
   }
@@ -38,15 +39,16 @@ public class WebConfig implements WebMvcConfigurer {
   public void addCorsMappings(CorsRegistry registry) {
     registry.addMapping("/api/**")
       .allowedOrigins(frontendOrigins)
-        .allowedMethods("GET", "POST", "DELETE", "OPTIONS")
+        .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
         .allowedHeaders(
             "Authorization",
             "Content-Type",
             "Idempotency-Key",
+            "If-Match",
             "X-Order-Access-Key",
             "X-Request-ID",
             "traceparent")
-        .exposedHeaders("X-Request-ID", "X-Trace-ID")
+        .exposedHeaders("X-Request-ID", "X-Trace-ID", "ETag")
         .maxAge(600);
   }
 }

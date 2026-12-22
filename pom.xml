@@ -5,7 +5,7 @@
   <parent>
     <groupId>org.springframework.boot</groupId>
     <artifactId>spring-boot-starter-parent</artifactId>
-    <version>3.5.6</version>
+    <version>3.5.16</version>
     <relativePath/>
   </parent>
   <groupId>com.commercehub</groupId>
@@ -132,6 +132,9 @@
                   <includes>
                     <include>com.commercehub.order.*</include>
                     <include>com.commercehub.events.*</include>
+                    <include>com.commercehub.offers.*</include>
+                    <include>com.commercehub.quotes.*</include>
+                    <include>com.commercehub.inventory.*</include>
                     <include>com.commercehub.catalog.ProductCatalogService</include>
                     <include>com.commercehub.security.SyntheticSessionService</include>
                   </includes>
